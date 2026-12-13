@@ -30,6 +30,15 @@
   </div>
   <div class="divider"></div>
 
+  <p class="caption">面板请求失败后，点击「模型设置」，按空格复制配置提示词。示例中尚未检查连接。</p>
+  <div class="states-grid">
+    <figure><div class="state-label">复制按钮获得焦点（settings-config-recovery）</div>
+      <cida-settings state="settings-config-recovery" config="ready" focused-control="model-copy"></cida-settings></figure>
+    <figure><div class="state-label">按空格后（settings-config-recovery-copied）</div>
+      <cida-settings state="settings-config-recovery-copied" config="ready" focused-control="model-copy" copied></cida-settings></figure>
+  </div>
+  <div class="divider"></div>
+
   <p class="caption">③ 设置 · 检查 — 「检查」与命令行 check 相同；进行中按钮为「检查中…」；失败只写结果与下一步，诊断交给 AI 助手</p>
   <div class="states-grid">
     <figure><div class="state-label">检查中（settings-config-checking）</div>

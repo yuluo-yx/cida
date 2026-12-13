@@ -75,14 +75,14 @@ final class PanelController {
   /// Production and E2E panels hide when they stop being key (the user left);
   /// probe and snapshot panels stay put so automation keeps a stable target.
   private let hidesOnResignKey: Bool
-  private let openSettings: @MainActor () -> Void
+  private let openSettings: OpenSettingsAction
   /// Told after every show and hide, whichever path caused it.
   var onVisibilityChange: (@MainActor (_ isVisible: Bool) -> Void)?
 
   init(
     model: AppModel,
     hidesOnResignKey: Bool,
-    openSettings: @escaping @MainActor () -> Void
+    openSettings: @escaping OpenSettingsAction
   ) {
     self.model = model
     self.hidesOnResignKey = hidesOnResignKey
@@ -354,7 +354,7 @@ final class PanelController {
         return nil
       }
       if modifiers == .command, event.charactersIgnoringModifiers == "," {
-        self.openSettings()
+        self.openSettings(nil, nil)
         return nil
       }
 
@@ -380,7 +380,7 @@ final class PanelController {
         switch event.keyCode {
         case 36 where modifiers.isEmpty, 76 where modifiers.isEmpty:
           if self.model.showsSetupWelcome {
-            self.openSettings()
+            self.openSettings(nil, nil)
           } else {
             self.model.tryFirstTranslation()
           }

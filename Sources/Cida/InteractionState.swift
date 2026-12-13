@@ -1,5 +1,9 @@
 import Foundation
 
+enum SettingsFocusTarget: Hashable, Sendable {
+  case modelConfigurationPrompt
+}
+
 enum GenerationPhase: String, Equatable, Sendable {
   case idle
   case waiting

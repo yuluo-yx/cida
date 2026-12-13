@@ -597,37 +597,20 @@ private struct ModelServiceGroup: View {
   @Bindable var model: AppModel
   let returnToPanel: @MainActor () -> Void
 
-  private var note: String? {
-    if !model.isModelServiceConfigured {
-      if model.settings.modelService.missingFields(hasAPIKey: !model.settings.apiKey.isEmpty)
-        .contains("api-key")
-      {
-        return "还差 API Key。复制配置提示词交给 AI 助手，按它的提示把 Key 交给辞达；Key 不必发进对话。"
-      }
-      return "复制配置提示词，交给 AI 助手继续配置。"
-    }
-    if model.modelServiceStatus.failed {
-      return "复制配置提示词，交给 AI 助手继续检查。"
-    }
-    if model.modelServiceStatus == .unchecked {
-      let changed =
-        model.lastModelServiceCheck != nil
-        ? "配置已更新，之前的检查结果不再适用。" : ""
-      return changed + "可以直接使用；想确认就点「检查」。"
-    }
-    return nil
-  }
-
   var body: some View {
     if !model.settings.modelService.isUnset {
-      ModelServiceRow(model: model)
-      if let note {
+      let presentation = ModelServiceSettingsPresentation.make(
+        settings: model.settings, status: model.modelServiceStatus,
+        lastCheck: model.lastModelServiceCheck, isChecking: model.isCheckingModelService,
+        isRecentlyUpdated: model.isModelServiceRecentlyUpdated)
+      ModelServiceRow(model: model, presentation: presentation)
+      if let note = presentation.note {
         VStack(alignment: .leading, spacing: 4) {
           Text(note)
             .fixedSize(horizontal: false, vertical: true)
-            .accessibilityIdentifier(model.modelServiceStatus.failed
+            .accessibilityIdentifier(presentation.status.failed
               ? "settings-model-failure" : "settings-model-guidance")
-          if model.modelServiceStatus == .unchecked {
+          if presentation.showsReturnToPanel {
             Button("回到辞达", action: returnToPanel)
               .buttonStyle(.plain)
               .foregroundStyle(CidaDesign.textSecondary)
@@ -701,14 +684,11 @@ private struct ModelServiceOnboardingCard: View {
 /// 模型服务: the status under the label, the model and where it runs, and 检查.
 private struct ModelServiceRow: View {
   @Bindable var model: AppModel
+  let presentation: ModelServiceSettingsPresentation
 
-  private var status: ModelServiceStatus { model.modelServiceStatus }
+  private var status: ModelServiceStatus { presentation.status }
 
-  private var detail: String? {
-    let parts = [status.checkedAtCaption, model.isModelServiceRecentlyUpdated ? "刚刚更新" : nil]
-      .compactMap { $0 }
-    return parts.isEmpty ? nil : parts.joined(separator: " · ")
-  }
+  private var detail: String? { presentation.detail }
 
   /// The model name, followed by the reasoning level `body` sets, in a quieter tone.
   private var modelTitle: Text {
@@ -774,7 +754,7 @@ private struct ModelServiceRow: View {
         }
         .buttonStyle(SettingsBorderedButtonStyle())
         .settingsKeyboardFocus()
-        .disabled(model.isCheckingModelService || !model.isModelServiceConfigured)
+        .disabled(!presentation.canCheck)
         .opacity(model.isModelServiceConfigured ? 1 : 0.45)
         .accessibilityIdentifier("settings-model-check")
       }
@@ -788,6 +768,7 @@ private struct ModelServiceRow: View {
 /// panel's copied feedback.
 private struct CopyConfigurationPromptButton: View {
   @Bindable var model: AppModel
+  @FocusState private var isFocused: Bool
 
   var body: some View {
     let isCopied = model.isShowingConfigurationPromptCopied
@@ -799,7 +780,22 @@ private struct CopyConfigurationPromptButton: View {
       }
     }
     .buttonStyle(SettingsBorderedButtonStyle(isHighlighted: isCopied))
-    .settingsKeyboardFocus()
+    .focused($isFocused)
+    .focusEffectDisabled()
+    .overlay { SettingsFocusRing(isFocused: isFocused) }
+    .task(id: model.settingsFocusTarget) {
+      guard model.settingsFocusTarget == .modelConfigurationPrompt else { return }
+      await Task.yield()
+      guard !Task.isCancelled, model.settingsTab == .model,
+        model.settingsFocusTarget == .modelConfigurationPrompt else { return }
+      isFocused = true
+      model.settingsFocusTarget = nil
+    }
+    .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { event in
+      guard (event.object as? NSWindow)?.contentViewController is SettingsContentController else { return }
+      isFocused = false
+      model.settingsFocusTarget = nil
+    }
     // The panel's 已复制 cross-fades over `motion-icon-swap-ms`; this one does too.
     .animation(.easeOut(duration: CidaMotion.iconSwapSeconds), value: isCopied)
     .accessibilityLabel(isCopied ? "已复制" : "复制配置提示词")

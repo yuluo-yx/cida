@@ -66,8 +66,7 @@ final class PanelAndSettingsJourneyTests: CidaReleaseUITestCase {
     func focus(_ element: XCUIElement, _ name: String) {
       XCTAssertTrue(element.exists, name)
       for _ in 0..<24 {
-        if element.debugDescription.components(separatedBy: "\n").first?
-          .contains("Keyboard Focused") == true {
+        if driver.hasKeyboardFocus(element) {
           capture(name)
           return
         }
@@ -673,6 +672,8 @@ final class PanelAndSettingsJourneyTests: CidaReleaseUITestCase {
     attachWelcome("welcome-before-configuration")
     driver.app.typeKey(.return, modifierFlags: [])
     XCTAssertTrue(driver.settingsWindow.waitForExistence(timeout: 5))
+    XCTAssertTrue(driver.copyConfigurationPromptButton.waitForExistence(timeout: 3))
+    XCTAssertFalse(driver.hasKeyboardFocus(driver.copyConfigurationPromptButton))
     try driver.configureModelService()
     driver.settingsWindow.typeKey("w", modifierFlags: .command)
     driver.app.typeKey("a", modifierFlags: .option)

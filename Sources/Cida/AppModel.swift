@@ -161,7 +161,13 @@ final class AppModel {
   /// Settings keeps one uncommitted draft and independent sample results.
   let actionEditor: ActionEditor
   /// The Settings tab on screen; Settings reopens on it until Cida quits.
-  var settingsTab: SettingsTab = .model
+  var settingsTab: SettingsTab = .model {
+    didSet {
+      if settingsTab != oldValue { settingsFocusTarget = nil }
+    }
+  }
+  /// A one-shot request from a recovery entry point to focus a Settings control.
+  var settingsFocusTarget: SettingsFocusTarget?
   var inputFocusRequestID = 0
   /// Bumped when the model replaces the whole source (a selection brought in
   /// by the global shortcut); the editor then drops whatever it holds,
@@ -209,23 +215,10 @@ final class AppModel {
   }
   private let selectionAccess: SystemPermission
   private let captureAccess: SystemPermission
-  /// The latest check, from Settings or the command line; it applies only while its
-  /// fingerprint matches the configuration (`modelServiceStatus`).
-  private(set) var lastModelServiceCheck: ModelServiceCheckRecord?
-  private(set) var isCheckingModelService = false
-  private var checkingModelServiceFingerprint: String?
-  /// Three seconds after the command line changed the model service or checked it.
-  private(set) var isModelServiceRecentlyUpdated = false
-  /// The onboarding card says the prompt was copied until a configuration arrives.
-  private(set) var hasCopiedConfigurationPrompt = false
-  /// ✓ 已复制 on the copy button, for `CidaMotion.copiedHoldMilliseconds`.
-  private(set) var isShowingConfigurationPromptCopied = false
-  private let checkService: @Sendable (CidaSettings) async -> ModelServiceCheckResult
-  private let recordCheck: @MainActor (ModelServiceCheckRecord) -> Void
+  /// Model diagnostics and configuration handoff state live outside the application facade.
+  private let modelServiceSession: ModelServiceSession
   /// Where copying writes; tests pass a private pasteboard so the user's clipboard survives.
   private let pasteboard: NSPasteboard
-  @ObservationIgnored private var configurationPromptFeedbackTask: Task<Void, Never>?
-  @ObservationIgnored private var recentUpdateTask: Task<Void, Never>?
   /// The selection the global shortcut brought in last; the same selection
   /// again leaves the panel as it is.
   @ObservationIgnored private var lastImportedSelection: String?
@@ -277,9 +270,11 @@ final class AppModel {
     self.suspendGlobalShortcuts = suspendGlobalShortcuts
     self.selectionAccess = selectionAccess
     self.captureAccess = captureAccess
-    self.lastModelServiceCheck = lastModelServiceCheck
-    checkService = checkModelService
-    recordCheck = recordModelServiceCheck
+    modelServiceSession = ModelServiceSession(
+      lastCheck: lastModelServiceCheck,
+      checkService: checkModelService,
+      recordCheck: recordModelServiceCheck
+    )
     self.pasteboard = pasteboard
     isSelectionAccessGranted = selectionAccess.isGranted()
     isCaptureAccessGranted = captureAccess.isGranted()
@@ -827,57 +822,55 @@ final class AppModel {
     settings.isModelServiceComplete
   }
 
-  /// A check applies only to the complete configuration that actually sent it.
+  /// The latest check applies only to the complete configuration that actually sent it.
+  var lastModelServiceCheck: ModelServiceCheckRecord? {
+    modelServiceSession.lastCheck
+  }
+
+  var isCheckingModelService: Bool {
+    modelServiceSession.isChecking
+  }
+
+  var isModelServiceRecentlyUpdated: Bool {
+    modelServiceSession.isRecentlyUpdated
+  }
+
+  var hasCopiedConfigurationPrompt: Bool {
+    modelServiceSession.hasCopiedPrompt
+  }
+
+  var isShowingConfigurationPromptCopied: Bool {
+    modelServiceSession.isShowingCopiedFeedback
+  }
+
   var currentModelServiceCheck: ModelServiceCheckRecord? {
-    guard isModelServiceConfigured,
-      let lastModelServiceCheck,
-      lastModelServiceCheck.fingerprint == settings.modelServiceFingerprint
-    else { return nil }
-    return lastModelServiceCheck
+    modelServiceSession.currentCheck(for: settings)
   }
 
   var modelServiceStatus: ModelServiceStatus {
-    guard isModelServiceConfigured else { return .incomplete }
-    if isCheckingModelService, checkingModelServiceFingerprint == settings.modelServiceFingerprint {
-      return .checking
-    }
-    guard let check = currentModelServiceCheck else { return .unchecked }
-    return check.passed ? .passed(check.checkedAt) : .failed(check.checkedAt)
+    modelServiceSession.status(for: settings)
   }
 
   /// The handoff follows the current task; diagnostics stay in the command-line interface.
   var configurationPrompt: String {
-    ConfigurationPrompt.text(settings: settings, lastCheck: currentModelServiceCheck,
+    modelServiceSession.configurationPrompt(
+      settings: settings,
       requestFailure: processingFailure,
-      previewFailure: actionEditor.attempts[actionEditor.selected]?.failure)
+      previewFailure: actionEditor.attempts[actionEditor.selected]?.failure
+    )
   }
 
   func copyConfigurationPrompt() {
     copyToPasteboard(configurationPrompt)
-    hasCopiedConfigurationPrompt = true
-    isShowingConfigurationPromptCopied = true
-    configurationPromptFeedbackTask?.cancel()
-    configurationPromptFeedbackTask = Task { [weak self] in
-      try? await Task.sleep(for: .milliseconds(CidaMotion.copiedHoldMilliseconds))
-      guard !Task.isCancelled else { return }
-      self?.isShowingConfigurationPromptCopied = false
-    }
+    modelServiceSession.copyPrompt()
   }
 
   /// Runs the same request as `Cida check` and records the outcome where the command line
   /// reads it.
   func checkModelService() async {
-    guard !isCheckingModelService, isModelServiceConfigured else { return }
-    checkingModelServiceFingerprint = settings.modelServiceFingerprint
-    isCheckingModelService = true
-    let result = await checkService(settings)
-    // An agent may have replaced the configuration while this request was in flight.
-    if result.record.fingerprint == settings.modelServiceFingerprint {
-      recordCheck(result.record)
-      lastModelServiceCheck = result.record
+    await modelServiceSession.check(settings: settings) { [weak self] fingerprint in
+      self?.settings.modelServiceFingerprint == fingerprint
     }
-    checkingModelServiceFingerprint = nil
-    isCheckingModelService = false
   }
 
   /// Takes what the command line wrote while Cida runs: the configuration, the key and the
@@ -887,9 +880,7 @@ final class AppModel {
     _ newSettings: CidaSettings, lastCheck: ModelServiceCheckRecord?
   ) {
     settingsSaveTask?.cancel()
-    let serviceChanged =
-      newSettings.modelService != settings.modelService || newSettings.apiKey != settings.apiKey
-      || lastCheck != lastModelServiceCheck
+    let previousSettings = settings
     var everythingButShortcuts = newSettings
     for action in GlobalShortcutAction.allCases {
       everythingButShortcuts.setShortcut(settings.shortcut(for: action), for: action)
@@ -899,22 +890,10 @@ final class AppModel {
     for action in GlobalShortcutAction.allCases {
       setShortcut(newSettings.shortcut(for: action), for: action)
     }
-    lastModelServiceCheck = lastCheck
+    modelServiceSession.applyExternalSettings(settings, replacing: previousSettings, lastCheck: lastCheck)
     if settings != newSettings {
       // A combination the system refused stays as it was, and so does the stored one.
       saveSettings(settings)
-    }
-    if isModelServiceConfigured { hasCopiedConfigurationPrompt = false }
-    if serviceChanged { markModelServiceUpdated() }
-  }
-
-  private func markModelServiceUpdated() {
-    isModelServiceRecentlyUpdated = true
-    recentUpdateTask?.cancel()
-    recentUpdateTask = Task { [weak self] in
-      try? await Task.sleep(for: .seconds(3))
-      guard !Task.isCancelled else { return }
-      self?.isModelServiceRecentlyUpdated = false
     }
   }
 
@@ -924,12 +903,13 @@ final class AppModel {
       copied: Bool = false, recentlyUpdated: Bool = false, checking: Bool = false,
       lastCheck: ModelServiceCheckRecord? = nil
     ) {
-      hasCopiedConfigurationPrompt = copied
-      isShowingConfigurationPromptCopied = copied
-      isModelServiceRecentlyUpdated = recentlyUpdated
-      isCheckingModelService = checking
-      checkingModelServiceFingerprint = checking ? settings.modelServiceFingerprint : nil
-      lastModelServiceCheck = lastCheck
+      modelServiceSession.setDesignState(
+        copied: copied,
+        recentlyUpdated: recentlyUpdated,
+        checking: checking,
+        lastCheck: lastCheck,
+        fingerprint: settings.modelServiceFingerprint
+      )
     }
   #endif
 

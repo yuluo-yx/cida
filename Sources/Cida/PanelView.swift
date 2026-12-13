@@ -1,6 +1,9 @@
 import AppKit
 import SwiftUI
 
+/// Opens Settings from a panel action, optionally selecting a tab and one-shot focus target.
+typealias OpenSettingsAction = @MainActor (_ tab: SettingsTab?, _ focus: SettingsFocusTarget?) -> Void
+
 /// The panel's content: source pane, control bar, result pane (`Design/spec/panel.md`
 /// §二 and `Design/boards/panel-states.html`). The panes take their own heights and
 /// the view reports the height they add up to, so the panel can grow from its top
@@ -17,7 +20,7 @@ struct PanelView: View {
   /// The height the panes add up to, and whether the panel should animate to it:
   /// every change does except the first layout, which the panel appears with.
   var onContentHeightChange: @MainActor (CGFloat, Bool) -> Void = { _, _ in }
-  var openSettings: @MainActor () -> Void = {}
+  var openSettings: OpenSettingsAction = { _, _ in }
   @State private var composerMetrics: ComposerTextMetrics
   @State private var hasReportedHeight = false
   @State private var copiedFeedbackTask: Task<Void, Never>?
@@ -27,7 +30,7 @@ struct PanelView: View {
     model: AppModel,
     heightBudget: PanelHeightBudget,
     onContentHeightChange: @escaping @MainActor (CGFloat, Bool) -> Void = { _, _ in },
-    openSettings: @escaping @MainActor () -> Void = {}
+    openSettings: @escaping OpenSettingsAction = { _, _ in }
   ) {
     self.model = model
     self.heightBudget = heightBudget
@@ -247,7 +250,7 @@ private struct SourcePane: View {
 private struct ControlBar: View {
   let model: AppModel
   let presentation: BarActionPresentation
-  let openSettings: @MainActor () -> Void
+  let openSettings: OpenSettingsAction
   let closesWithHairline: Bool
 
   var body: some View {
@@ -447,7 +450,7 @@ private struct BarActionButton: View {
   @Environment(\.colorScheme) private var colorScheme
   let model: AppModel
   let presentation: BarActionPresentation
-  var openSettings: @MainActor () -> Void = {}
+  var openSettings: OpenSettingsAction = { _, _ in }
 
   var body: some View {
     ZStack {
@@ -466,8 +469,7 @@ private struct BarActionButton: View {
         pill(identifier: "bar-action-model-settings", label: "模型设置", key: "⌘,", accent: false, minimumWidth: 92) {
           EmptyView()
         } action: {
-          model.settingsTab = .model
-          openSettings()
+          openSettings(.model, .modelConfigurationPrompt)
         }
       case .stop:
         pill(identifier: "bar-action-stop", label: "停止", key: "⌘.", accent: false, minimumWidth: 92) {
@@ -867,7 +869,7 @@ struct ResultNoteRow: View {
 /// Setup and its optional first request occupy the whole panel (`Design/spec/lifecycle.md` §三).
 private struct WelcomePane: View {
   let model: AppModel
-  var openSettings: @MainActor () -> Void
+  var openSettings: OpenSettingsAction
 
   private var isReady: Bool { model.showsFirstTranslation }
 
@@ -886,7 +888,7 @@ private struct WelcomePane: View {
           : "在设置里复制配置提示词，交给你的 AI 助手。配好后，辞达会自动接收配置。"])
         HStack(spacing: 14) {
           Button(isReady ? "试译这句话 ⏎" : "连接模型服务 ⏎") {
-            if isReady { model.tryFirstTranslation() } else { openSettings() }
+            if isReady { model.tryFirstTranslation() } else { openSettings(nil, nil) }
           }
           .buttonStyle(SettingsBorderedButtonStyle(isHighlighted: true))
           .settingsKeyboardFocus()

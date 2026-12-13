@@ -193,7 +193,8 @@ final class CoreTranslationJourneyTests: CidaReleaseUITestCase {
 
   func testConfigurationFailureRequiresChangedConfigurationOrANewRequest() throws {
     try driver.configureModelService()
-    driver.launch(endpointOverride: false, configuredBeforeLaunch: true)
+    driver.launch(endpointOverride: false, configuredBeforeLaunch: true,
+      additionalArguments: ["-AppleKeyboardUIMode", "3"])
     driver.submit("CIDA_E2E_CONFIG_FAILURE")
     XCTAssertTrue(driver.resultNote("failed").waitForExistence(timeout: 8))
     let settings = driver.app.buttons["bar-action-model-settings"]
@@ -207,11 +208,60 @@ final class CoreTranslationJourneyTests: CidaReleaseUITestCase {
     XCTContext.runActivity(named: "Configuration failure gives one recovery action") { activity in
       driver.attachPanelScreenshot(named: "failure-configuration", to: activity)
     }
-    settings.click()
-    XCTAssertTrue(driver.settingsWindow.waitForExistence(timeout: 5))
+    func captureSettings(_ name: String) {
+      let shot = XCTAttachment(screenshot: driver.settingsWindow.screenshot())
+      shot.name = name
+      shot.lifetime = .keepAlways
+      add(shot)
+    }
+    func closeSettings() {
+      driver.settingsWindow.buttons[XCUIIdentifierCloseWindow].click()
+      XCTAssertTrue(driver.settingsWindow.waitForNonExistence(timeout: 3))
+      driver.showPanel()
+    }
+    let copy = driver.copyConfigurationPromptButton
+    func openRecovery() {
+      settings.click()
+      XCTAssertTrue(driver.settingsWindow.waitForExistence(timeout: 5))
+      XCTAssertTrue(driver.waitForTitle("模型", of: driver.settingsWindow, timeout: 3))
+      XCTAssertTrue(copy.waitForExistence(timeout: 3))
+      XCTAssertTrue(driver.waitForKeyboardFocus(copy))
+    }
+
+    NSPasteboard.general.clearContents()
+    openRecovery()
+    XCTAssertNil(NSPasteboard.general.string(forType: .string))
+    captureSettings("settings-config-recovery")
+    driver.settingsWindow.typeKey(" ", modifierFlags: [])
+    XCTAssertTrue(driver.waitForLabel("已复制", in: copy, timeout: 0.6))
+    captureSettings("settings-config-recovery-copied")
+    let prompt = try XCTUnwrap(NSPasteboard.general.string(forType: .string))
+    XCTAssertTrue(prompt.contains("面板请求未完成，错误类别为 configuration"))
+    XCTAssertFalse(prompt.contains("CIDA_E2E_CONFIG_FAILURE"))
+    XCTAssertFalse(prompt.contains("PRIVATE_PROVIDER_CANARY"))
+    XCTAssertTrue(driver.waitForLabel("复制配置提示词", in: copy, timeout: 3))
+    closeSettings()
+
+    driver.openSettings()
     XCTAssertTrue(driver.waitForTitle("模型", of: driver.settingsWindow, timeout: 3))
-    driver.settingsWindow.buttons[XCUIIdentifierCloseWindow].click()
-    driver.showPanel()
+    XCTAssertTrue(copy.waitForExistence(timeout: 3))
+    XCTAssertFalse(driver.hasKeyboardFocus(copy))
+    driver.showSettingsTab("general", title: "通用")
+    closeSettings()
+    openRecovery()
+    captureSettings("settings-config-recovery-reused")
+    driver.settingsWindow.typeKey(.tab, modifierFlags: .shift)
+    XCTAssertTrue(driver.waitForKeyboardFocus(driver.app.buttons["settings-return-to-panel"]))
+    closeSettings()
+
+    driver.statusItem.click()
+    let menuSettings = driver.app.menuItems["设置…"]
+    XCTAssertTrue(menuSettings.waitForExistence(timeout: 3))
+    menuSettings.click()
+    XCTAssertTrue(driver.settingsWindow.waitForExistence(timeout: 5))
+    XCTAssertTrue(copy.waitForExistence(timeout: 3))
+    XCTAssertFalse(driver.hasKeyboardFocus(copy))
+    closeSettings()
     driver.replaceSource(with: "CIDA_E2E_POOL_NEW_SOURCE")
     let execute = driver.app.buttons["bar-action-execute"]
     XCTAssertEqual(execute.label, "执行")

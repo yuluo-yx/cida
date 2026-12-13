@@ -214,7 +214,8 @@ class CidaSettings extends HTMLElement {
       incomplete: "复制配置提示词，交给 AI 助手继续配置。",
     }[config];
     const guidance = note ? `<div class="row-note"><span>${note}</span></div>` : "";
-    const adjustRow = row("调整配置", "交给 AI 助手", `<span class="button with-icon">${copyIcon}复制配置提示词</span>`, "end");
+    const copied = this.hasAttribute("copied");
+    const adjustRow = row("调整配置", "交给 AI 助手", `<span class="button with-icon${focus("model-copy")}${copied ? " copied" : ""}">${copied ? '<i class="icon icon-check"></i>已复制' : `${copyIcon}复制配置提示词`}</span>`, "end");
     const onboarding = (copied) => `
       <div class="agent-card">
         <div class="labels">
@@ -306,7 +307,7 @@ class CidaStatusMenu extends HTMLElement {
         <div class="menubar"><span class="status-mark"><img src="../../Sources/Cida/Resources/Brand/status-item-glyph.svg" alt="辞达"><img src="../../Sources/Cida/Resources/Brand/status-item-caret.svg" alt=""></span><span>周四 14:40</span></div>
         <div class="status-menu">
           ${development ? `<span class="item disabled"><b>开发版 1.2.0 (170) · c243eb7</b></span><i class="separator"></i>` : ""}
-          ${item("显示辞达", this.getAttribute("shortcuts") === "capture-only" ? "" : "⌥ 空格键")}${item("截图翻译", "⌥ S")}${item("设置…", "⌘,")}
+          ${item("显示辞达", this.getAttribute("shortcuts") === "capture-only" ? "" : "⌥ A")}${item("截图翻译", "⌥ S")}${item("设置…", "⌘,")}
           <i class="separator"></i>
           ${item("退出辞达", "⌘Q")}
         </div>

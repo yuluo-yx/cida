@@ -76,6 +76,15 @@ final class CidaAppDriver {
     app.buttons["settings-copy-configuration-prompt"]
   }
 
+  func hasKeyboardFocus(_ element: XCUIElement) -> Bool {
+    element.debugDescription.split(separator: "\n").first?.contains("Keyboard Focused") == true
+  }
+
+  func waitForKeyboardFocus(_ element: XCUIElement, timeout: TimeInterval = 3) -> Bool {
+    wait(description: "keyboard focus on \(element.identifier)", timeout: timeout,
+      sample: { self.hasKeyboardFocus(element) }, matches: { $0 }, describe: { String($0) })
+  }
+
   /// The executable inside the artifact, which is also its command line.
   var executablePath: String { "\(environment.appPath)/Contents/MacOS/Cida" }
 

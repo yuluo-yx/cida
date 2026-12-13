@@ -5,9 +5,8 @@ change edits the spec and the board here before, or together with, the code. Eve
 spec and one board; a replaced rule is edited in place and an abandoned one is deleted, never kept as
 a versioned copy.
 
-The [interaction review decisions](spec/review-decisions.md) track the numbered proposals and
-their approval status. Only item 01 is approved; items 02–09 remain proposals until individually
-reviewed. Accepted changes update the topic's existing spec and board in place.
+The [interaction review decisions](spec/review-decisions.md) record approval, implementation
+and verification for items 01–09. Update each topic's existing spec and board in place.
 
 | Topic | Rules | States |
 | --- | --- | --- |

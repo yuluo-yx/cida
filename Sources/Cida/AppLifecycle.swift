@@ -143,9 +143,10 @@ final class CidaAppDelegate: NSObject, NSApplicationDelegate {
       model: model,
       hidesOnResignKey: !launchOptions.isAutomation || launchOptions.displaysInteractiveAutomationUI,
       // Without a model service, Settings opens where it is configured.
-      openSettings: { [weak self] in
+      openSettings: { [weak self] tab, focus in
         guard let self else { return }
-        openSettings(on: model.barActionPresentation == .modelSettings || !model.isModelServiceConfigured ? .model : nil)
+        let needsModelTab = model.barActionPresentation == .modelSettings || !model.isModelServiceConfigured
+        openSettings(on: tab ?? (needsModelTab ? .model : nil), focus: focus)
       }
     )
     self.panelController = panelController
@@ -480,8 +481,8 @@ final class CidaAppDelegate: NSObject, NSApplicationDelegate {
     openSettings(on: nil)
   }
 
-  /// Opens Settings on `tab`, or on the tab it showed last.
-  func openSettings(on tab: SettingsTab?) {
+  /// Opens Settings on `tab`, or on the tab it showed last, with an optional one-shot focus target.
+  func openSettings(on tab: SettingsTab?, focus: SettingsFocusTarget? = nil) {
     selectionImprovement.dismiss()
     if let tab { model.settingsTab = tab }
     ensureSettingsWindowController()
@@ -490,6 +491,7 @@ final class CidaAppDelegate: NSObject, NSApplicationDelegate {
     panelController?.hide()
     NSApp.activate(ignoringOtherApps: true)
     window.makeKeyAndOrderFront(nil)
+    model.settingsFocusTarget = focus
   }
 
   @objc

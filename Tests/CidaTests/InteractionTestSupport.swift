@@ -193,7 +193,7 @@ extension InteractionReproductionTests {
   /// the panel onto the user's screen.
   func makeHiddenPanel(model: AppModel) -> PanelController {
     FontRegistrar.registerBundledFonts()
-    let controller = PanelController(model: model, hidesOnResignKey: false, openSettings: {})
+    let controller = PanelController(model: model, hidesOnResignKey: false, openSettings: { _, _ in })
     controller.panel.alphaValue = 0
     retainedTestWindows.append(controller.panel)
     retainedPanelControllers.append(controller)
